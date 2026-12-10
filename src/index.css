@@ -1,0 +1,63 @@
+@import "tailwindcss";
+
+@theme {
+  --color-primary-700: #0B4FD6;
+  --color-primary-600: #1565F0;
+  --color-primary-500: #2B7BFF;
+  --color-primary-100: #D6E6FF;
+  --color-primary-50: #EAF2FF;
+  --color-success-600: #1E9E4A;
+  --color-success-100: #DDF6E4;
+  --color-danger-700: #B91C1C;
+  --color-danger-600: #E5262B;
+  --color-danger-100: #FDE2E2;
+  --color-warning-600: #D97706;
+  --color-warning-500: #F7B500;
+  --color-warning-100: #FFF3CC;
+  --color-orange-600: #EA6A0C;
+  --color-orange-100: #FFE8D2;
+  --color-purple-600: #5B4BDB;
+  --color-purple-100: #ECE7FF;
+  --color-bg: #F4F7FD;
+  --color-line: #DCE6F5;
+  --color-ink-900: #14213D;
+  --color-ink-600: #4A5878;
+  --color-ink-400: #8693AD;
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Poppins", "Inter", system-ui, sans-serif;
+  --shadow-card: 0 4px 16px rgba(20, 60, 140, 0.08);
+  --radius-card: 20px;
+}
+
+html { -webkit-tap-highlight-color: transparent; }
+body {
+  background: #E9EFF9;
+  color: var(--color-ink-900);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+input, select, textarea, button { font: inherit; }
+input[type="number"]::-webkit-inner-spin-button { opacity: 0.4; }
+
+@utility card { @apply bg-white rounded-[20px] shadow-card border border-line; }
+@utility btn { @apply inline-flex items-center justify-center gap-2 min-h-12 px-5 rounded-full font-semibold transition active:scale-[0.97] disabled:opacity-50 disabled:pointer-events-none; }
+@utility btn-primary { @apply btn bg-primary-600 text-white shadow-md shadow-primary-600/25; }
+@utility btn-success { @apply btn bg-success-600 text-white shadow-md shadow-success-600/25; }
+@utility btn-orange { @apply btn bg-orange-600 text-white shadow-md shadow-orange-600/25; }
+@utility btn-danger { @apply btn bg-danger-600 text-white; }
+@utility btn-ghost { @apply btn bg-white border border-line text-ink-900; }
+@utility input { @apply w-full min-h-12 rounded-2xl border border-line bg-white px-4 text-[15px] outline-none transition focus:border-primary-500 focus:ring-4 focus:ring-primary-500/15; }
+@utility input-error { @apply border-danger-600 focus:border-danger-600 focus:ring-danger-600/15; }
+@utility label { @apply block text-sm font-semibold text-ink-600 mb-1.5; }
+@utility chip { @apply shrink-0 inline-flex items-center gap-1 h-9 px-4 rounded-full text-sm font-semibold border transition; }
+@utility icon-btn { @apply inline-flex items-center justify-center size-11 rounded-full transition active:scale-95; }
+
+@keyframes slide-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes toast-in { from { transform: translateY(-16px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+.anim-slide-up { animation: slide-up 0.22s ease-out; }
+.anim-fade-in { animation: fade-in 0.18s ease-out; }
+.anim-toast { animation: toast-in 0.2s ease-out; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
+.pb-safe { padding-bottom: max(env(safe-area-inset-bottom), 0px); }
