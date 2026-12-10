@@ -4,13 +4,14 @@ import { Building2, ChevronRight, Download, Info, KeyRound, LogOut, MapPin, Rota
 import { isIos, useInstal } from '../lib/pwa';
 import { AppBar, Field, Loading, Page, Sheet, useKonfirmasi, useSubmit, useToast } from '../components/ui';
 import { useAuth } from '../data/auth';
-import { usePengaturan } from '../data/hooks';
-import { eksporBackup, gantiPinSendiri, imporBackup, PERAN_DESK, PERAN_LABEL, resetAplikasi, simpanPengaturan, ValidasiError } from '../data/repo';
+import { useBarang, usePengaturan } from '../data/hooks';
+import { ATURAN_SANDI, AWAN, eksporBackup, gantiPinSendiri, imporBackup, isiContohCabang, LABEL_SANDI, PERAN_DESK, PERAN_LABEL, resetAplikasi, simpanPengaturan, ValidasiError } from '../data/repo';
 import { tglKey } from '../lib/format';
 
 export default function Profil() {
   const { pengguna, cabang, cabangList, keluar, boleh } = useAuth();
   const p = usePengaturan();
+  const barang = useBarang();
   const toast = useToast();
   const konfirmasi = useKonfirmasi();
   const [sheet, setSheet] = useState<'' | 'pin' | 'usaha' | 'tentang'>('');
@@ -19,6 +20,7 @@ export default function Profil() {
   const pwa = useInstal();
   const [caraInstal, setCaraInstal] = useState(false);
 
+  const barangKosong = barang !== undefined && barang.length === 0;
   if (!p) return <Page nav><AppBar title="Profil" back={false} /><Loading /></Page>;
 
   const backup = async () => {
@@ -54,15 +56,33 @@ export default function Profil() {
   };
 
   const reset = async () => {
-    const ok = await konfirmasi({ judul: 'Hapus semua data?', pesan: 'Semua cabang, pengguna, barang, transaksi, dan jadwal belanja akan dihapus permanen dari perangkat ini. Unduh cadangan dulu bila perlu.', ok: 'Hapus Semua', bahaya: true });
+    const ok = await konfirmasi(AWAN
+      ? { judul: 'Hapus semua data stok?', pesan: 'Semua barang, transaksi, jadwal belanja, dan notifikasi di SEMUA cabang akan dihapus permanen dari server. Cabang & akun pengguna tetap ada. Unduh cadangan dulu bila perlu.', ok: 'Hapus Semua', bahaya: true }
+      : { judul: 'Hapus semua data?', pesan: 'Semua cabang, pengguna, barang, transaksi, dan jadwal belanja akan dihapus permanen dari perangkat ini. Unduh cadangan dulu bila perlu.', ok: 'Hapus Semua', bahaya: true });
     if (!ok) return;
-    await resetAplikasi();
-    keluar();
-    toast('sukses', 'Semua data dihapus.');
+    try {
+      await resetAplikasi();
+      if (!AWAN) keluar();
+      toast('sukses', AWAN ? 'Semua data stok dihapus.' : 'Semua data dihapus.');
+    } catch (e) {
+      toast('gagal', (e as Error).message);
+    }
+  };
+
+  const contoh = async () => {
+    setProses(true);
+    try {
+      const n = await isiContohCabang();
+      toast('sukses', `${n} barang contoh ditambahkan ke ${cabang.nama}.`);
+    } catch (e) {
+      toast('gagal', (e as Error).message);
+    } finally {
+      setProses(false);
+    }
   };
 
   const keluarAkun = async () => {
-    if (await konfirmasi({ judul: 'Keluar dari akun?', pesan: 'Data tetap tersimpan di perangkat ini.', ok: 'Keluar' })) keluar();
+    if (await konfirmasi({ judul: 'Keluar dari akun?', pesan: AWAN ? 'Data tetap aman di server. Masuk lagi dengan username & kata sandi.' : 'Data tetap tersimpan di perangkat ini.', ok: 'Keluar' })) keluar();
   };
 
   return (
@@ -82,20 +102,24 @@ export default function Profil() {
         {boleh('kelolaCabang') && (
           <Grup judul="Multi Cabang & Pengguna">
             <Item ikon={<Building2 />} label="Kelola Cabang" desk={`${cabangList.length} cabang`} to="/cabang" />
-            <Item ikon={<Users />} label="Kelola Pengguna" desk="Tambah staf, atur peran & PIN" to="/pengguna" />
+            <Item ikon={<Users />} label="Kelola Pengguna" desk={`Tambah staf, atur peran & ${LABEL_SANDI.toLowerCase()}`} to="/pengguna" />
           </Grup>
         )}
 
         <Grup judul="Akun">
-          <Item ikon={<KeyRound />} label="Ganti PIN" onClick={() => setSheet('pin')} />
+          <Item ikon={<KeyRound />} label={`Ganti ${LABEL_SANDI}`} onClick={() => setSheet('pin')} />
           {boleh('kelolaData') && <Item ikon={<Settings />} label="Pengaturan Usaha" desk={p.namaUsaha} onClick={() => setSheet('usaha')} />}
         </Grup>
 
         {boleh('kelolaData') && (
           <Grup judul="Data">
             <Item ikon={<Download />} label="Unduh Cadangan (Backup)" desk="Simpan seluruh data ke file JSON" onClick={backup} />
-            <Item ikon={<Upload />} label={proses ? 'Memulihkan…' : 'Pulihkan dari Cadangan'} desk="Ganti data dengan file cadangan" onClick={() => fileRef.current?.click()} />
-            <Item ikon={<RotateCcw />} label="Hapus Semua Data" desk="Mulai ulang dari awal" danger onClick={reset} />
+            {AWAN ? (
+              barangKosong && <Item ikon={<Upload />} label={proses ? 'Memuat…' : 'Isi Contoh Barang'} desk={`8 barang contoh untuk ${cabang.nama}`} onClick={contoh} />
+            ) : (
+              <Item ikon={<Upload />} label={proses ? 'Memulihkan…' : 'Pulihkan dari Cadangan'} desk="Ganti data dengan file cadangan" onClick={() => fileRef.current?.click()} />
+            )}
+            <Item ikon={<RotateCcw />} label={AWAN ? 'Hapus Semua Data Stok' : 'Hapus Semua Data'} desk={AWAN ? 'Barang & transaksi semua cabang' : 'Mulai ulang dari awal'} danger onClick={reset} />
             <input ref={fileRef} type="file" accept="application/json,.json" className="hidden" onChange={(e) => pulihkan(e.target.files?.[0])} />
           </Grup>
         )}
@@ -144,7 +168,7 @@ export default function Profil() {
       <Sheet open={sheet === 'tentang'} onClose={() => setSheet('')} title="Tentang Aplikasi">
         <div className="space-y-2 text-sm text-ink-600">
           <p><b className="text-ink-900">Manajemen Stok Barang</b> v1.0 — Kelola stok, lebih mudah!</p>
-          <p>Data tersimpan di database perangkat ini (IndexedDB), tetap ada setelah halaman direfresh dan bisa dipakai tanpa internet.</p>
+          <p>{AWAN ? 'Data tersimpan online di Supabase dan langsung tersinkron ke semua HP yang masuk. Salinan terakhir tetap bisa dilihat saat sinyal putus, tetapi mencatat transaksi butuh internet.' : 'Data tersimpan di database perangkat ini (IndexedDB), tetap ada setelah halaman direfresh dan bisa dipakai tanpa internet.'}</p>
           <p>Setiap cabang punya data stok, transaksi, notifikasi, dan jadwal belanja sendiri. Pengguna hanya bisa mengakses cabangnya, kecuali pemilik.</p>
           <p>Untuk memakai data yang sama di beberapa HP sekaligus diperlukan server database (mis. Supabase). Gunakan Unduh/Pulihkan Cadangan untuk memindahkan data antar perangkat.</p>
         </div>
@@ -184,10 +208,10 @@ function GantiPin({ open, onClose }: { open: boolean; onClose: () => void }) {
   const toast = useToast();
   const simpan = () =>
     run(async () => {
-      if (f.pinBaru !== f.pin2) return setErr({ pin2: 'Konfirmasi PIN tidak sama.' });
+      if (f.pinBaru !== f.pin2) return setErr({ pin2: `Konfirmasi ${LABEL_SANDI.toLowerCase()} tidak sama.` });
       try {
         await gantiPinSendiri(f.pinLama, f.pinBaru);
-        toast('sukses', 'PIN berhasil diganti.');
+        toast('sukses', `${LABEL_SANDI} berhasil diganti.`);
         setF({ pinLama: '', pinBaru: '', pin2: '' });
         onClose();
       } catch (e) {
@@ -197,12 +221,12 @@ function GantiPin({ open, onClose }: { open: boolean; onClose: () => void }) {
     });
   const inp = (k: keyof typeof f, label: string) => (
     <Field label={label} error={err[k]} htmlFor={k}>
-      <input id={k} type="password" inputMode="numeric" className={`input tracking-[0.3em] ${err[k] ? 'input-error' : ''}`} value={f[k]} onChange={(e) => { setF({ ...f, [k]: e.target.value.replace(/\D/g, '').slice(0, 6) }); setErr({}); }} />
+      <input id={k} type="password" inputMode={AWAN ? undefined : 'numeric'} className={`input ${AWAN ? '' : 'tracking-[0.3em]'} ${err[k] ? 'input-error' : ''}`} value={f[k]} onChange={(e) => { setF({ ...f, [k]: AWAN ? e.target.value.slice(0, 72) : e.target.value.replace(/\D/g, '').slice(0, 6) }); setErr({}); }} />
     </Field>
   );
   return (
-    <Sheet open={open} onClose={onClose} title="Ganti PIN" footer={<button className="btn-primary w-full" disabled={busy} onClick={simpan}>Simpan PIN</button>}>
-      <div className="space-y-4">{inp('pinLama', 'PIN lama')}{inp('pinBaru', 'PIN baru (4–6 angka)')}{inp('pin2', 'Ulangi PIN baru')}</div>
+    <Sheet open={open} onClose={onClose} title={`Ganti ${LABEL_SANDI}`} footer={<button className="btn-primary w-full" disabled={busy} onClick={simpan}>Simpan</button>}>
+      <div className="space-y-4">{inp('pinLama', `${LABEL_SANDI} lama`)}{inp('pinBaru', `${LABEL_SANDI} baru (${ATURAN_SANDI})`)}{inp('pin2', `Ulangi ${LABEL_SANDI.toLowerCase()} baru`)}</div>
     </Sheet>
   );
 }

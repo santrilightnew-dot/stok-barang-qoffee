@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Cabang, type Pengguna } from './db';
 import { boleh as bolehPeran, setSesi, type Aksi } from './repo';
+import { AWAN, hentikanSinkron, idSesiServer, logout, mulaiSinkron } from './awan';
 
 /**
  * Sesi login disimpan di localStorage (hanya id pengguna & cabang aktif),
@@ -63,7 +64,25 @@ export function AuthProvider({ children, login, loading }: { children: ReactNode
   const set = useCallback((v: Tersimpan | null) => {
     tulis(v);
     setSimpan(v);
+    if (!v && AWAN) logout();
   }, []);
+
+  // Mode online: pastikan sesi server masih berlaku, lalu sinkron + dengarkan perubahan dari HP lain.
+  const penggunaId = simpan?.penggunaId;
+  useEffect(() => {
+    if (!AWAN || !penggunaId) return;
+    let batal = false;
+    (async () => {
+      const id = await idSesiServer();
+      if (batal) return;
+      if (id !== penggunaId) return set(null);
+      await mulaiSinkron();
+    })();
+    return () => {
+      batal = true;
+      hentikanSinkron();
+    };
+  }, [penggunaId, set]);
 
   const pengguna = data?.pengguna && data.pengguna.aktif ? data.pengguna : null;
   const cabang = data?.cabangList.find((c) => c.id === simpan?.cabangId) ?? data?.cabangList[0];

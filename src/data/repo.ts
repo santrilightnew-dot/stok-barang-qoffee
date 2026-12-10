@@ -20,12 +20,21 @@ import {
 import { bulat, besok, hariIni, labelHari, qty, tambahHari, tanggal, uid } from '../lib/format';
 import { isKritis, saranBeli, statusBarang, tingkat } from '../lib/status';
 import { sha256Hex } from '../lib/sha256';
+import { AWAN, gantiSandi, login as loginAwan, rpc, sb, sesudah, setPembuatGalat, terjemahkan } from './awan';
+
+export { AWAN };
+/** Mode online memakai kata sandi (min. 6 karakter), mode perangkat memakai PIN 4–6 angka. */
+export const LABEL_SANDI = AWAN ? 'Kata sandi' : 'PIN';
+export const validSandi = (v: string) => (AWAN ? v.length >= 6 : /^\d{4,6}$/.test(v));
+export const ATURAN_SANDI = AWAN ? 'minimal 6 karakter' : '4–6 angka';
 
 export class ValidasiError extends Error {
   constructor(message: string, public field?: string) {
     super(message);
   }
 }
+
+setPembuatGalat((p, f) => new ValidasiError(p, f));
 
 const sekarang = () => new Date().toISOString();
 const bersih = (s?: string) => (s ?? '').trim().replace(/\s+/g, ' ');
@@ -89,6 +98,10 @@ export async function getPengaturan(): Promise<Pengaturan> {
 export async function simpanPengaturan(p: Partial<Omit<Pengaturan, 'id' | 'sudahSetup'>>) {
   butuh('kelolaData');
   const lama = await getPengaturan();
+  if (AWAN) {
+    await rpc('simpan_pengaturan', { p_nama_usaha: p.namaUsaha ?? lama.namaUsaha, p_ambang: p.ambangHampirPersen ?? lama.ambangHampirPersen });
+    return sesudah('pengaturan');
+  }
   if (p.namaUsaha !== undefined && !bersih(p.namaUsaha)) throw new ValidasiError('Nama usaha wajib diisi.', 'namaUsaha');
   if (p.ambangHampirPersen !== undefined && !(p.ambangHampirPersen >= 0 && p.ambangHampirPersen <= 500))
     throw new ValidasiError('Ambang harus antara 0 dan 500%.', 'ambangHampirPersen');
@@ -103,6 +116,7 @@ const validPin = (pin: string) => /^\d{4,6}$/.test(pin);
 const gagalLogin = new Map<string, { n: number; sampai: number }>();
 
 export async function masuk(username: string, pin: string): Promise<Pengguna> {
+  if (AWAN) return loginAwan(username, pin);
   const u = bersih(username).toLowerCase();
   const g = gagalLogin.get(u);
   if (g && g.sampai > Date.now())
@@ -142,6 +156,11 @@ async function validasiPengguna(i: InputPengguna, id?: string) {
 
 export async function tambahPengguna(i: InputPengguna) {
   butuh('kelolaPengguna');
+  if (AWAN) {
+    if (!i.pin || !validSandi(i.pin)) throw new ValidasiError(`Kata sandi ${ATURAN_SANDI}.`, 'pin');
+    await rpc('buat_pengguna', { p_nama: i.nama, p_username: i.username, p_sandi: i.pin, p_peran: i.peran, p_cabang: i.peran === 'pemilik' ? null : i.cabangId || null });
+    return sesudah('profil');
+  }
   if (!i.pin) throw new ValidasiError('PIN wajib diisi.', 'pin');
   const { nama, username } = await validasiPengguna(i);
   const salt = uid();
@@ -159,6 +178,14 @@ export async function ubahPengguna(id: string, i: InputPengguna & { aktif: boole
   const s = butuh('kelolaPengguna');
   const lama = await db.pengguna.get(id);
   if (!lama) throw new ValidasiError('Pengguna tidak ditemukan.');
+  if (AWAN) {
+    if (bersih(i.username).toLowerCase() !== lama.username)
+      throw new ValidasiError('Username tidak bisa diubah. Buat pengguna baru bila perlu.', 'username');
+    if (i.pin && !validSandi(i.pin)) throw new ValidasiError(`Kata sandi ${ATURAN_SANDI}.`, 'pin');
+    await rpc('ubah_profil', { p_id: id, p_nama: i.nama, p_peran: i.peran, p_cabang: i.peran === 'pemilik' ? null : i.cabangId || null, p_aktif: i.aktif });
+    if (i.pin) await rpc('atur_sandi', { p_id: id, p_sandi: i.pin });
+    return sesudah('profil');
+  }
   const { nama, username } = await validasiPengguna({ ...i, pin: i.pin || undefined }, id);
   if (lama.peran === 'pemilik' && (i.peran !== 'pemilik' || !i.aktif) && (await sisaPemilikAktif(id)) === 0)
     throw new ValidasiError('Harus ada minimal satu pemilik yang aktif.');
@@ -176,6 +203,10 @@ export async function ubahPengguna(id: string, i: InputPengguna & { aktif: boole
 export async function hapusPengguna(id: string) {
   const s = butuh('kelolaPengguna');
   if (id === s.penggunaId) throw new ValidasiError('Anda tidak bisa menghapus akun sendiri.');
+  if (AWAN) {
+    await rpc('hapus_profil', { p_id: id });
+    return sesudah('profil');
+  }
   const p = await db.pengguna.get(id);
   if (p?.peran === 'pemilik' && (await sisaPemilikAktif(id)) === 0) throw new ValidasiError('Harus ada minimal satu pemilik.');
   await db.pengguna.delete(id);
@@ -183,6 +214,10 @@ export async function hapusPengguna(id: string) {
 
 export async function gantiPinSendiri(pinLama: string, pinBaru: string) {
   const s = butuh();
+  if (AWAN) {
+    if (!validSandi(pinBaru)) throw new ValidasiError(`Kata sandi baru ${ATURAN_SANDI}.`, 'pinBaru');
+    return gantiSandi(pinLama, pinBaru);
+  }
   const p = await db.pengguna.get(s.penggunaId);
   if (!p || (await hashPin(p.salt, pinLama)) !== p.pinHash) throw new ValidasiError('PIN lama salah.', 'pinLama');
   if (!validPin(pinBaru)) throw new ValidasiError('PIN baru harus 4–6 angka.', 'pinBaru');
@@ -197,6 +232,11 @@ export async function tambahCabang(nama: string, alamat: string) {
   const n = bersih(nama);
   if (!n) throw new ValidasiError('Nama cabang wajib diisi.', 'nama');
   if ((await db.cabang.toArray()).some((c) => samaNama(c.nama, n))) throw new ValidasiError(`Cabang ${n} sudah ada.`, 'nama');
+  if (AWAN) {
+    const c = await rpc<Cabang>('tambah_cabang', { p_nama: n, p_alamat: alamat });
+    await sesudah('cabang');
+    return c;
+  }
   const c: Cabang = { id: uid(), nama: n, alamat: bersih(alamat), dibuat: sekarang(), aktif: 1 };
   await db.cabang.add(c);
   return c;
@@ -207,6 +247,10 @@ export async function ubahCabang(id: string, nama: string, alamat: string) {
   const n = bersih(nama);
   if (!n) throw new ValidasiError('Nama cabang wajib diisi.', 'nama');
   if ((await db.cabang.toArray()).some((c) => c.id !== id && samaNama(c.nama, n))) throw new ValidasiError(`Cabang ${n} sudah ada.`, 'nama');
+  if (AWAN) {
+    await rpc('ubah_cabang', { p_id: id, p_nama: n, p_alamat: alamat });
+    return sesudah('cabang');
+  }
   await db.cabang.update(id, { nama: n, alamat: bersih(alamat) });
 }
 
@@ -215,6 +259,10 @@ export async function hapusCabang(id: string) {
   const s = butuh('kelolaCabang');
   if ((await db.cabang.count()) <= 1) throw new ValidasiError('Minimal harus ada satu cabang.');
   if (id === s.cabangId) throw new ValidasiError('Pindah ke cabang lain dulu sebelum menghapus cabang ini.');
+  if (AWAN) {
+    await rpc('hapus_cabang', { p_id: id });
+    return sesudah('cabang');
+  }
   const [b, t, p] = await Promise.all([
     db.barang.where('cabangId').equals(id).count(),
     db.transaksi.where('cabangId').equals(id).count(),
@@ -277,24 +325,43 @@ async function evaluasiPeringatan(lama: Pick<Barang, 'stok' | 'stokMinimum'> | n
   }
 }
 
+/** Mode online: ubah notifikasi di server (diizinkan RLS) dan langsung di cache agar terasa instan. */
+async function notifServer(q: PromiseLike<{ error: unknown }>) {
+  const { error } = await q;
+  if (error) throw terjemahkan(error);
+}
+
 export async function tandaiDibaca(id: string) {
   await db.notifikasi.update(id, { dibaca: 1 });
+  if (AWAN) await notifServer(sb().from('notifikasi').update({ dibaca: 1 }).eq('id', id));
 }
 export async function tandaiSemuaDibaca() {
   const { cabangId } = butuh();
   await db.notifikasi.where('[cabangId+dibaca]').equals([cabangId, 0]).modify({ dibaca: 1 });
+  if (AWAN) await notifServer(sb().from('notifikasi').update({ dibaca: 1 }).eq('cabangId', cabangId).eq('dibaca', 0));
 }
 export async function hapusNotifikasi(id: string) {
   await db.notifikasi.delete(id);
+  if (AWAN) await notifServer(sb().from('notifikasi').delete().eq('id', id));
 }
 export async function hapusNotifikasiDibaca() {
   const { cabangId } = butuh();
   await db.notifikasi.where('[cabangId+dibaca]').equals([cabangId, 1]).delete();
+  if (AWAN) await notifServer(sb().from('notifikasi').delete().eq('cabangId', cabangId).eq('dibaca', 1));
 }
 
 /** Pengingat jadwal belanja hari ini & besok untuk cabang aktif (satu notifikasi per tanggal). */
 export async function cekJadwalBelanja(cabangId = sesi?.cabangId) {
   if (!cabangId) return;
+  if (AWAN) {
+    try {
+      await rpc('cek_jadwal_belanja', { p_cabang: cabangId });
+      await sesudah('notifikasi');
+    } catch {
+      /* offline: coba lagi nanti */
+    }
+    return;
+  }
   // Satu transaksi: pemanggilan bersamaan diserialkan sehingga tidak membuat notifikasi ganda.
   await db.transaction('rw', [db.belanja, db.notifikasi], () => cekJadwalBelanjaTx(cabangId));
 }
@@ -366,6 +433,12 @@ const jejak = (s: Sesi) => ({ penggunaId: s.penggunaId, namaPengguna: s.nama });
 
 export async function tambahBarang(input: InputBarang): Promise<Barang> {
   const s = butuh('kelolaBarang');
+  if (AWAN) {
+    await validasiBarang(s.cabangId, input);
+    const b = await rpc<Barang>('tambah_barang', { p: { ...input, cabangId: s.cabangId } });
+    await sesudah('barang', 'transaksi', 'notifikasi');
+    return (await db.barang.get(b.id)) ?? b;
+  }
   return db.transaction('rw', [db.barang, db.transaksi, db.notifikasi, db.pengaturan], async () => {
     const { nama, kode } = await validasiBarang(s.cabangId, input);
     const now = sekarang();
@@ -407,6 +480,12 @@ async function barangCabang(id: string, s: Sesi) {
 
 export async function ubahBarang(id: string, input: InputBarang) {
   const s = butuh('kelolaBarang');
+  if (AWAN) {
+    await barangCabang(id, s);
+    await validasiBarang(s.cabangId, input, id);
+    await rpc('ubah_barang', { p_id: id, p: input });
+    return sesudah('barang', 'belanja', 'notifikasi');
+  }
   return db.transaction('rw', [db.barang, db.transaksi, db.notifikasi, db.pengaturan, db.belanja], async () => {
     const lama = await barangCabang(id, s);
     const { nama, kode } = await validasiBarang(s.cabangId, input, id);
@@ -431,6 +510,12 @@ export async function simpanLimit(perubahan: Record<string, number>) {
   const s = butuh('limit');
   const entri = Object.entries(perubahan);
   for (const [, v] of entri) if (!Number.isFinite(v) || v < 0) throw new ValidasiError('Batas minimum harus angka 0 atau lebih.');
+  if (AWAN) {
+    for (const [id] of entri) await barangCabang(id, s);
+    await rpc('simpan_limit', { p: perubahan });
+    await sesudah('barang', 'notifikasi');
+    return entri.length;
+  }
   await db.transaction('rw', [db.barang, db.notifikasi, db.pengaturan], async () => {
     for (const [id, min] of entri) {
       const lama = await barangCabang(id, s);
@@ -445,6 +530,11 @@ export async function simpanLimit(perubahan: Record<string, number>) {
 /** Hapus = arsipkan. Riwayat transaksi tetap ada untuk laporan. */
 export async function hapusBarang(id: string) {
   const s = butuh('kelolaBarang');
+  if (AWAN) {
+    await barangCabang(id, s);
+    await rpc('hapus_barang', { p_id: id });
+    return sesudah('barang', 'belanja', 'notifikasi');
+  }
   await db.transaction('rw', [db.barang, db.belanja, db.notifikasi], async () => {
     await barangCabang(id, s);
     await db.barang.update(id, { diarsipkan: 1, diubah: sekarang() });
@@ -478,6 +568,16 @@ export async function catatTransaksi(barangId: string, jenis: 'masuk' | 'keluar'
   if (waktu.getTime() > Date.now() + 5 * 60_000) throw new ValidasiError('Tanggal tidak boleh di masa depan.', 'waktu');
   if (info.hargaBeli !== undefined && (!Number.isFinite(info.hargaBeli) || info.hargaBeli < 0))
     throw new ValidasiError('Harga beli tidak valid.', 'hargaBeli');
+
+  if (AWAN) {
+    await barangCabang(barangId, s);
+    const t = await rpc<Transaksi>('catat_transaksi', {
+      p_barang: barangId, p_jenis: jenis, p_jumlah: jumlah,
+      p_info: { ...info, waktu: waktu.toISOString() },
+    });
+    await sesudah('barang', 'transaksi', 'notifikasi');
+    return (await db.transaksi.get(t.id)) ?? t;
+  }
 
   return db.transaction('rw', [db.barang, db.transaksi, db.notifikasi, db.pengaturan], async () => {
     const b = await barangCabang(barangId, s);
@@ -522,6 +622,11 @@ export async function koreksiStok(barangId: string, stokFisik: number, alasan: s
   const target = bulat(stokFisik);
   if (!Number.isFinite(target) || target < 0) throw new ValidasiError('Stok fisik harus 0 atau lebih.', 'stok');
   if (!bersih(alasan)) throw new ValidasiError('Tuliskan alasan koreksi.', 'alasan');
+  if (AWAN) {
+    await barangCabang(barangId, s);
+    await rpc('koreksi_stok', { p_barang: barangId, p_stok: target, p_alasan: alasan });
+    return sesudah('barang', 'transaksi', 'notifikasi');
+  }
   return db.transaction('rw', [db.barang, db.transaksi, db.notifikasi, db.pengaturan], async () => {
     const b = await barangCabang(barangId, s);
     const selisih = bulat(target - b.stok);
@@ -575,6 +680,10 @@ export async function tambahBelanja(i: InputBelanja) {
   validasiBelanja(i);
   const dup = await cariDuplikatBelanja(s.cabangId, i);
   if (dup) throw new ValidasiError(`${dup.nama} sudah ada di daftar belanja ${tanggal(i.tanggal)}.`, 'nama');
+  if (AWAN) {
+    await rpc('simpan_belanja', { p_id: null, p: { ...i, cabangId: s.cabangId } });
+    return sesudah('belanja', 'notifikasi');
+  }
   await db.belanja.add({
     id: uid(), cabangId: s.cabangId, barangId: i.barangId, nama: bersih(i.nama), jumlah: bulat(i.jumlah),
     satuan: bersih(i.satuan), prioritas: i.prioritas, catatan: bersih(i.catatan), tanggal: i.tanggal,
@@ -589,6 +698,10 @@ export async function ubahBelanja(id: string, i: InputBelanja) {
   validasiBelanja(i);
   const dup = await cariDuplikatBelanja(s.cabangId, i, id);
   if (dup) throw new ValidasiError(`${dup.nama} sudah ada di daftar belanja ${tanggal(i.tanggal)}.`, 'nama');
+  if (AWAN) {
+    await rpc('simpan_belanja', { p_id: id, p: i });
+    return sesudah('belanja', 'notifikasi');
+  }
   await db.belanja.update(id, {
     barangId: i.barangId, nama: bersih(i.nama), jumlah: bulat(i.jumlah), satuan: bersih(i.satuan),
     prioritas: i.prioritas, catatan: bersih(i.catatan), tanggal: i.tanggal,
@@ -599,12 +712,21 @@ export async function ubahBelanja(id: string, i: InputBelanja) {
 export async function setSudahDibeli(id: string, sudah: boolean) {
   const s = butuh('belanja');
   await belanjaCabang(id, s);
+  if (AWAN) {
+    await db.belanja.update(id, { sudahDibeli: sudah ? 1 : 0 });
+    await rpc('set_dibeli', { p_id: id, p_sudah: sudah });
+    return sesudah('belanja');
+  }
   await db.belanja.update(id, { sudahDibeli: sudah ? 1 : 0, dibeliPada: sudah ? sekarang() : undefined });
 }
 
 export async function hapusBelanja(id: string) {
   const s = butuh('belanja');
   await belanjaCabang(id, s);
+  if (AWAN) {
+    await rpc('hapus_belanja', { p_id: id });
+    return sesudah('belanja', 'notifikasi');
+  }
   await db.belanja.delete(id);
 }
 
@@ -613,6 +735,11 @@ export async function tambahKeBelanja(b: Barang, tgl = besok()): Promise<boolean
   const s = butuh('belanja');
   const dup = await cariDuplikatBelanja(s.cabangId, { barangId: b.id, nama: b.nama, tanggal: tgl });
   if (dup) return false;
+  if (AWAN) {
+    const ok = await rpc<boolean>('tambah_ke_belanja', { p_barang: b.id, p_tanggal: tgl });
+    await sesudah('belanja', 'notifikasi');
+    return ok;
+  }
   const { ambangHampirPersen } = await getPengaturan();
   await tambahBelanja({
     barangId: b.id, nama: b.nama, jumlah: saranBeli(b), satuan: b.satuan,
@@ -625,6 +752,11 @@ export async function tambahKeBelanja(b: Barang, tgl = besok()): Promise<boolean
 /** Tambah semua barang kritis cabang aktif yang belum ada di jadwal. */
 export async function tambahSemuaKritisKeBelanja(tgl = besok()) {
   const s = butuh('belanja');
+  if (AWAN) {
+    const n = await rpc<number>('tambah_kritis_ke_belanja', { p_cabang: s.cabangId, p_tanggal: tgl });
+    await sesudah('belanja', 'notifikasi');
+    return n;
+  }
   const { ambangHampirPersen } = await getPengaturan();
   const kritis = (await barangAktif(s.cabangId)).filter((b) => isKritis(statusBarang(b, ambangHampirPersen)));
   let n = 0;
@@ -648,10 +780,23 @@ export interface InputSetup {
   namaPemilik: string;
   username: string;
   pin: string;
+  /** Mode online: isi contoh barang ke cabang pertama. */
+  contoh?: boolean;
 }
 
 /** Penyiapan pertama: usaha, cabang pertama, dan akun pemilik. */
-export async function setupAwal(i: InputSetup, penggunaId = uid()) {
+export async function setupAwal(i: InputSetup, penggunaId = uid(), siap?: (id: string) => void): Promise<string> {
+  if (AWAN) {
+    if (!validSandi(i.pin)) throw new ValidasiError(`Kata sandi ${ATURAN_SANDI}.`, 'pin');
+    await rpc('setup_awal', { p_nama_usaha: i.namaUsaha, p_nama_cabang: i.namaCabang, p_nama: i.namaPemilik, p_username: i.username, p_sandi: i.pin });
+    const p = await loginAwan(i.username, i.pin, siap);
+    const cabang = await db.cabang.toCollection().first();
+    if (i.contoh && cabang) {
+      await rpc('isi_contoh', { p_cabang: cabang.id });
+      await sesudah('barang', 'transaksi', 'notifikasi', 'belanja');
+    }
+    return p.id;
+  }
   if ((await getPengaturan()).sudahSetup) throw new ValidasiError('Aplikasi sudah disiapkan.');
   if (!bersih(i.namaUsaha)) throw new ValidasiError('Nama usaha wajib diisi.', 'namaUsaha');
   if (!bersih(i.namaCabang)) throw new ValidasiError('Nama cabang wajib diisi.', 'namaCabang');
@@ -719,6 +864,14 @@ async function seedCabang(cabangId: string, barang: SeedBarang[], riwayat: SeedR
 }
 
 /** Isi database dengan data contoh 2 cabang + 3 akun (stok = akumulasi transaksi). */
+/** Mode online: isi contoh barang ke cabang aktif yang masih kosong. */
+export async function isiContohCabang() {
+  const s = butuh('kelolaBarang');
+  const n = await rpc<number>('isi_contoh', { p_cabang: s.cabangId });
+  await sesudah('barang', 'transaksi', 'notifikasi', 'belanja');
+  return n;
+}
+
 export async function isiDataContoh(namaUsaha = 'Toko Saya') {
   await kosongkanSemua();
   const now = sekarang();
@@ -791,6 +944,7 @@ export async function eksporBackup() {
 
 export async function imporBackup(json: unknown) {
   butuh('kelolaData');
+  if (AWAN) throw new ValidasiError('Pulihkan cadangan hanya tersedia di mode perangkat. Data online sudah tersimpan aman di server.');
   const d = json as Record<string, unknown[]> & { aplikasi?: string; versi?: number };
   if (!d || d.aplikasi !== 'manajemen-stok-barang' || d.versi !== VERSI_BACKUP || !Array.isArray(d.barang) || !Array.isArray(d.cabang) || !Array.isArray(d.pengguna))
     throw new ValidasiError('File cadangan tidak dikenali atau versinya tidak cocok.');
@@ -810,5 +964,9 @@ export async function imporBackup(json: unknown) {
 /** Hapus semua data dan kembali ke layar penyiapan. Hanya pemilik. */
 export async function resetAplikasi() {
   butuh('kelolaData');
+  if (AWAN) {
+    await rpc('reset_data');
+    return sesudah('barang', 'transaksi', 'belanja', 'notifikasi');
+  }
   await kosongkanSemua();
 }

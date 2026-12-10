@@ -1,5 +1,8 @@
 import Dexie, { type Table } from 'dexie';
 
+// Mode online memakai database lokal terpisah (hanya cache dari server).
+const NAMA_DB = import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY ? 'msb-awan' : 'manajemen-stok-barang';
+
 /** Status stok sebuah barang terhadap batas minimum. */
 export type StatusStok = 'aman' | 'hampir' | 'kritis' | 'habis';
 export type JenisTransaksi = 'masuk' | 'keluar' | 'penyesuaian';
@@ -129,7 +132,7 @@ class StokDB extends Dexie {
   pengguna!: Table<Pengguna, string>;
 
   constructor() {
-    super('manajemen-stok-barang');
+    super(NAMA_DB);
     this.version(1).stores({
       barang: 'id, cabangId, diarsipkan, [cabangId+diarsipkan], kode, nama, kategori, diubah',
       transaksi: 'id, cabangId, barangId, jenis, waktu, [cabangId+waktu]',

@@ -1,4 +1,6 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { WifiOff } from 'lucide-react';
+import { AWAN, muatStatus } from './data/awan';
 import { HashRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { BottomNav } from './components/BottomNav';
 import { Loading, UiProvider } from './components/ui';
@@ -66,6 +68,25 @@ function Rute() {
 
 function Shell() {
   const pengaturan = usePengaturan();
+  // Mode online: cek ke server apakah aplikasi sudah disiapkan (pakai status tersimpan bila offline).
+  const [galat, setGalat] = useState<string | null | undefined>(AWAN ? undefined : null);
+  const muat = () => {
+    setGalat(undefined);
+    muatStatus().then(setGalat);
+  };
+  useEffect(() => {
+    if (AWAN) muatStatus().then(setGalat);
+  }, []);
+  if (galat === undefined) return <Loading label="Menghubungkan ke server…" />;
+  if (galat)
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 p-8 text-center">
+        <WifiOff className="size-12 text-ink-400" />
+        <p className="font-semibold">Belum bisa terhubung</p>
+        <p className="text-sm text-ink-600">{galat}</p>
+        <button className="btn-primary" onClick={muat}>Coba Lagi</button>
+      </div>
+    );
   if (!pengaturan) return <Loading label="Membuka database…" />;
   if (!pengaturan.sudahSetup) return <Sambutan />;
   return (

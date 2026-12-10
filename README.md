@@ -64,6 +64,7 @@ Data contoh berisi 2 cabang dan 3 akun: `pemilik`/1234, `admin.pusat`/1111, `sta
 src/
   data/db.ts      skema database & tipe
   data/repo.ts    SEMUA operasi tulis: validasi, hak akses, stok, notifikasi
+  data/awan.ts    mode online: klien Supabase, login, sinkron & realtime ke cache lokal
   data/auth.tsx   sesi login & cabang aktif
   data/hooks.ts   query reaktif (otomatis difilter per cabang)
   lib/            format tanggal/angka, status stok, ekspor, sha256
@@ -71,19 +72,31 @@ src/
   pages/          satu file per layar
 ```
 
-## Keterbatasan & langkah lanjut: sinkron antar-HP (Supabase)
+## Mode online: banyak pengguna di banyak HP (Supabase)
 
-Saat ini data tersimpan **di perangkat/browser yang dipakai**. Banyak pengguna & cabang bisa memakai **satu perangkat bersama** (mis. tablet di toko), dan data bisa dipindah antar perangkat lewat *Profil → Unduh/Pulihkan Cadangan*.
+Tanpa konfigurasi, aplikasi berjalan di **mode perangkat** (data di HP itu saja, login PIN).
+Bila dua variabel di bawah diisi, aplikasi otomatis memakai **mode online**: data di Supabase,
+login username + kata sandi, dan perubahan dari satu HP langsung tampil di HP lain (realtime).
 
-Agar staf di HP masing-masing dan pemilik dari rumah melihat **data yang sama secara langsung**, dibutuhkan server database. Integrasi ini **belum dikonfigurasi**. Langkahnya:
-
-1. Buat proyek gratis di https://supabase.com, lalu buka *Project Settings → API*.
-2. Salin **Project URL** dan **anon public key** ke file `.env.local` (jangan di-commit):
+1. **Siapkan database.** Supabase → *SQL Editor* → *New query* → tempel seluruh isi
+   `supabase/schema.sql` → *Run*. Skrip ini membuat tabel, keamanan baris (RLS) per cabang/peran,
+   dan fungsi server untuk semua perubahan data (stok, transaksi, belanja, pengguna).
+   **Menjalankan ulang skrip menghapus semua data aplikasi.**
+2. **Isi variabel lingkungan** (Vercel → Project → *Settings → Environment Variables*, atau file `.env` saat pengembangan):
    ```
-   VITE_SUPABASE_URL=https://xxxx.supabase.co
-   VITE_SUPABASE_ANON_KEY=eyJ...
+   VITE_SUPABASE_URL=https://<ref-proyek>.supabase.co
+   VITE_SUPABASE_ANON_KEY=<anon / publishable key>
    ```
-3. Jalankan `supabase/schema.sql` di *SQL Editor* Supabase. File ini membuat tabel & Row Level Security per cabang/peran.
-4. Ganti isi `src/data/repo.ts` dan `src/data/hooks.ts` agar memakai `@supabase/supabase-js` (Supabase Auth menggantikan login PIN lokal). Halaman UI tidak perlu diubah karena semua akses data lewat dua modul itu.
+   Jangan pernah memakai *service_role / secret key* di aplikasi.
+3. **Deploy ulang** (Vercel → *Deployments* → *Redeploy*), lalu buka aplikasi: layar pertama meminta
+   pemilik membuat usaha, cabang pertama, dan akunnya. Akun staf/admin dibuat pemilik di *Profil → Kelola Pengguna*.
+4. Disarankan: Supabase → *Authentication → Sign In / Providers* → matikan **Allow new users to sign up**.
+   Akun aplikasi dibuat oleh fungsi database, jadi pendaftaran publik tidak diperlukan.
 
-`supabase/schema.sql` adalah rancangan awal dan belum diuji terhadap proyek Supabase sungguhan.
+Cara kerja:
+- Username disimpan di Supabase Auth sebagai `<username>@stokbarang.app` (tidak perlu email sungguhan, tidak ada email terkirim).
+- Semua perubahan lewat fungsi server (`catat_transaksi`, `tambah_barang`, …) yang memeriksa peran & cabang dan
+  mengunci baris barang, sehingga dua HP yang mencatat bersamaan tidak membuat stok salah.
+- HP menyimpan salinan data terakhir (IndexedDB) untuk tampilan cepat dan bisa dilihat saat sinyal putus;
+  mencatat transaksi butuh internet. Salinan dihapus saat keluar.
+- Pemilik bisa mengatur ulang kata sandi pengguna lain di menu Pengguna.

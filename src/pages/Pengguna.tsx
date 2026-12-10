@@ -3,7 +3,7 @@ import { Plus, ShieldCheck, Trash2, UserRound } from 'lucide-react';
 import { AppBar, Field, Kosong, Loading, Page, Sheet, useKonfirmasi, useSubmit, useToast } from '../components/ui';
 import { useAuth } from '../data/auth';
 import { useCabangSemua, usePenggunaSemua } from '../data/hooks';
-import { hapusPengguna, PERAN_DESK, PERAN_LABEL, tambahPengguna, ubahPengguna, ValidasiError } from '../data/repo';
+import { ATURAN_SANDI, AWAN, hapusPengguna, LABEL_SANDI, PERAN_DESK, PERAN_LABEL, tambahPengguna, ubahPengguna, ValidasiError } from '../data/repo';
 import type { Pengguna as P, Peran } from '../data/db';
 
 const WARNA: Record<Peran, string> = {
@@ -125,10 +125,10 @@ function FormPengguna({ item, onClose, sayaId }: { item: P | 'baru' | null; onCl
           </div>
         </Field>
         <Field label="Username" error={err.username} htmlFor="u-user" hint="Huruf kecil/angka, mis. andi.timur">
-          <input id="u-user" autoCapitalize="none" className={`input ${err.username ? 'input-error' : ''}`} value={f.username} onChange={(e) => set('username', e.target.value.toLowerCase())} maxLength={20} />
+          <input id="u-user" autoCapitalize="none" disabled={AWAN && !baru} className={`input ${err.username ? 'input-error' : ''} disabled:opacity-60`} value={f.username} onChange={(e) => set('username', e.target.value.toLowerCase())} maxLength={20} />
         </Field>
-        <Field label={baru ? 'PIN (4–6 angka)' : 'PIN baru'} error={err.pin} htmlFor="u-pin" hint={baru ? undefined : 'Kosongkan bila tidak ingin mengubah PIN.'}>
-          <input id="u-pin" type="password" inputMode="numeric" className={`input tracking-[0.3em] ${err.pin ? 'input-error' : ''}`} value={f.pin} onChange={(e) => set('pin', e.target.value.replace(/\D/g, '').slice(0, 6))} />
+        <Field label={baru ? `${LABEL_SANDI} (${ATURAN_SANDI})` : `${LABEL_SANDI} baru`} error={err.pin} htmlFor="u-pin" hint={baru ? 'Berikan ke pengguna ini untuk masuk.' : `Kosongkan bila tidak ingin mengubah ${LABEL_SANDI.toLowerCase()}.`}>
+          <input id="u-pin" type="password" autoComplete="new-password" inputMode={AWAN ? undefined : 'numeric'} className={`input ${AWAN ? '' : 'tracking-[0.3em]'} ${err.pin ? 'input-error' : ''}`} value={f.pin} onChange={(e) => set('pin', AWAN ? e.target.value.slice(0, 72) : e.target.value.replace(/\D/g, '').slice(0, 6))} />
         </Field>
         <Field label="Peran">
           <div className="space-y-2">
