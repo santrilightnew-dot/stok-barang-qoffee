@@ -5,8 +5,11 @@ import { viteSingleFile } from 'vite-plugin-singlefile';
 import { VitePWA } from 'vite-plugin-pwa';
 
 const SINGLE = !!process.env.SINGLE;
+// Alamat dasar, mis. BASE=/stok-barang-qoffee/ untuk GitHub Pages. Default '/' (Vercel, Netlify, dll.).
+const BASE = process.env.BASE || '/';
 
 export default defineConfig({
+  base: BASE,
   plugins: [
     react(),
     tailwindcss(),
@@ -22,8 +25,8 @@ export default defineConfig({
               short_name: 'Stok Barang',
               description: 'Kelola stok, lebih mudah!',
               lang: 'id',
-              start_url: '/',
-              scope: '/',
+              start_url: BASE,
+              scope: BASE,
               display: 'standalone',
               orientation: 'portrait',
               background_color: '#F4F7FD',
@@ -37,7 +40,7 @@ export default defineConfig({
             workbox: {
               globPatterns: ['**/*.{js,css,html,svg,png}'],
               maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
-              navigateFallback: '/index.html',
+              navigateFallback: `${BASE}index.html`,
               runtimeCaching: [
                 {
                   urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/,
